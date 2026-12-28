@@ -1,0 +1,13 @@
+{
+  "name": "where-on-earth",
+  "version": "1.0.0",
+  "description": "Street View geography guessing game: solo or multiplayer rooms with a speed bonus",
+  "private": true,
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js --port 7790",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=18" }
+}

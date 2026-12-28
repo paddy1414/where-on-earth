@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where on Earth</title>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--house:#1f2529;--house2:#2f383e;--line:#3b454b;--on:#f4f1ea;--dim:#a9b2b6;--acc:#ffd23f;--hot:#ff5a4e}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#111;color:var(--on);font:16px/1.5 Overpass,system-ui,sans-serif;overflow:hidden}
+button,select,input{font:inherit;font-size:16px;min-height:44px;border-radius:10px;border:0;padding:0 16px}
+button{cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button:disabled,select:disabled{opacity:.55;cursor:not-allowed}
+.go{background:var(--acc);color:#1b1f22;font-weight:800}
+.ghost{background:var(--house2);color:var(--on)}
+select{background:var(--house2);color:var(--on)}
+input{background:#fff;color:#111;width:100%}
+[hidden]{display:none!important}
+h1,h2{font-weight:800;line-height:1.05;margin:0}h1 span,h2 span{color:var(--acc)}
+label{font-weight:600;display:grid;gap:6px}
+small,.dim{color:var(--dim);font-size:14px;font-weight:400}
+.err{color:var(--hot);font-weight:600}
+.panel{position:fixed;inset:0;z-index:20;background:var(--house);overflow:auto;padding:32px 16px}
+.panel .w{max-width:620px;margin:0 auto;display:grid;gap:16px}
+.btns{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#menu h1{font-size:clamp(34px,6vw,52px)}
+.modes{display:grid;gap:10px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.joinrow{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px}
+#code{text-transform:uppercase;letter-spacing:.1em;font-weight:700}
+</style>
+<section id="menu" class="panel">
+ <div class="w">
+  <h1>Where on <span>Earth</span></h1>
+  <p class="dim" style="margin:0">Real Street View, solo or with friends. With a time limit, faster guesses keep more of their points.</p>
+  <label for="name">Your name<input id="name" maxlength="16" autocomplete="nickname"></label>
+  <label for="key" id="keyw">Google Maps API key
+   <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…">
+   <small>This server has no key set, so paste your own. It’s saved in this browser only.</small></label>
+  <div class="modes">
+   <button id="solo" class="go">Play solo</button>
+   <button id="host" class="ghost">Host a game</button>
+   <div class="joinrow"><label for="code" style="position:absolute;left:-9999px">Game code</label><input id="code" maxlength="5" placeholder="Game code" autocomplete="off" spellcheck="false"><button id="join" class="ghost">Join</button></div>
+  </div>
+  <div id="merr" class="err" hidden></div>
+ </div>
+</section>
+
+<style>
+#lcode{font-size:clamp(40px,9vw,64px);letter-spacing:.12em;color:var(--acc);font-weight:800;line-height:1.1}
+.invite{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px}
+#ilink{background:var(--house2);color:var(--on)}
+.plist{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
+.plist li{background:var(--house2);border-radius:999px;padding:6px 14px;font-weight:600;display:flex;gap:8px;align-items:center}
+.plist li.off{opacity:.5}
+.dot{width:12px;height:12px;border-radius:50%;flex:none}
+.sets{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+</style>
+<section id="lobby" class="panel" hidden>
+ <div class="w">
+  <div id="codebox"><small>Game code</small><div id="lcode">–</div>
+   <div class="invite"><input id="ilink" readonly aria-label="Invite link"><button id="copy" class="ghost">Copy link</button></div>
+   <p class="dim" style="margin:8px 0 0">Send the link or the code. Friends open it, type their name and join.</p></div>
+  <h2 id="ltitle">Players</h2>
+  <ul class="plist" id="lplayers"></ul>
+  <div class="sets">
+   <label for="region">Region<select id="region"></select></label>
+   <label for="time">Time per round<select id="time"><option value="0">No limit</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="180">3 minutes</option></select></label>
+   <label for="move">Movement<select id="move"><option value="1">Moving allowed</option><option value="0">No moving</option></select></label>
+   <label for="rounds">Rounds<select id="rounds"><option>3</option><option>5</option><option>10</option></select></label>
+  </div>
+  <p class="dim" id="speedtxt" style="margin:0"></p>
+  <div id="lerr" class="err" hidden></div>
+  <div class="btns"><button id="start" class="go">Start game</button><span id="lwait" class="dim" hidden>Waiting for the host to start…</span><button class="ghost leave">Leave</button></div>
+ </div>
+</section>
+
+<style>
+#game{position:fixed;inset:0}
+#pano{position:absolute;inset:0}
+.hud{position:absolute;left:0;right:0;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px 14px;background:linear-gradient(#1f2529f2,#1f252900)}
+.hud h1{font-size:24px;flex:1 1 auto}
+.stat{font-weight:600;color:var(--dim)}.stat b{color:var(--on);font-size:20px;margin-inline-start:4px}
+#clockw.low b{color:var(--hot)}
+#who{display:flex;flex-wrap:wrap;gap:6px;font-size:14px}
+#who span{background:#1f2529d0;border-radius:999px;padding:2px 10px}
+#who .ok{background:var(--acc);color:#1b1f22;font-weight:700}
+#who .off{opacity:.5}
+#guessbox{position:absolute;right:14px;bottom:14px;z-index:6;width:min(340px,calc(100vw - 28px));display:grid;gap:8px;transition:width .2s}
+#guessbox:hover,#guessbox.open{width:min(620px,calc(100vw - 28px))}
+#gmap{height:220px;border-radius:12px;overflow:hidden;border:3px solid var(--house);transition:height .2s}
+#guessbox:hover #gmap,#guessbox.open #gmap{height:min(420px,55vh)}
+#guessbox.big{left:50%;top:50%;right:auto;bottom:auto;transform:translate(-50%,-50%);width:min(920px,calc(100vw - 28px))}
+#guessbox.big #gmap{height:min(460px,48vh)}
+#res{background:var(--house);border-radius:12px;padding:12px 14px;display:grid;gap:10px;max-height:40vh;overflow:auto}
+#res .top{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#msg{flex:1 1 220px}#msg strong{color:var(--acc);font-size:24px;font-weight:800}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:4px 6px;text-align:start;border-top:1px solid var(--line)}th{color:var(--dim);font-weight:600}
+td.n,th.n{text-align:end}
+#status{position:absolute;inset:0;z-index:4;display:grid;place-items:center;background:var(--house);font-size:20px;font-weight:600;color:var(--dim);text-align:center;padding:16px}
+#back{position:absolute;left:14px;bottom:14px;z-index:6}
+#toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:30;background:var(--hot);color:#fff;font-weight:700;border-radius:10px;padding:8px 14px}
+@media(max-width:640px){.hud h1{font-size:20px;flex-basis:100%}#gmap{height:170px}}
+</style>
+<section id="game" hidden>
+ <div id="pano"></div>
+ <div id="status">Loading…</div>
+ <div class="hud">
+  <h1>Where on <span>Earth</span></h1>
+  <div id="who"></div>
+  <div class="stat" id="clockw" hidden>Time<b id="clock">–</b></div>
+  <div class="stat">Round<b id="rnd">–</b></div><div class="stat">Score<b id="tot">0</b></div>
+  <button class="ghost leave">Leave</button>
+ </div>
+ <button id="back" class="ghost">Back to start</button>
+ <div id="guessbox">
+  <div id="gmap"></div>
+  <button id="act" class="go" disabled>Place your pin</button>
+  <div id="res" hidden>
+   <div class="top"><div id="msg"></div><button id="next" class="go">Next round</button><span id="nwait" class="dim" hidden>Waiting for the host…</span></div>
+   <table id="rtable"></table>
+  </div>
+ </div>
+</section>
+<div id="toast" role="alert" hidden></div>
+
+<style>
+.row{display:grid;grid-template-columns:2em minmax(0,1fr) minmax(0,1fr) 5.5em;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.row .pl{font-weight:700;display:flex;gap:8px;align-items:center}
+.track{height:14px;background:var(--line);border-radius:7px;overflow:hidden}.fill{height:100%}
+.row b{text-align:end;font-size:18px}
+#rounds-list{font-size:14px}
+</style>
+<section id="sum" class="panel" hidden>
+ <div class="w">
+  <h2 id="sumh"></h2>
+  <div id="sumrows"></div>
+  <table id="rounds-list"></table>
+  <div class="btns"><button id="again" class="go">Play again</button><span id="await" class="dim" hidden>The host can start another game.</span><button class="ghost leave">Leave</button></div>
+ </div>
+</section>
+
+<script>
+{
+const COL=['#ffd23f','#4fc3f7','#c39bff','#69f0ae','#ff8a65','#f48fb1','#e6ee9c','#90caf9'];
+const REG={world:'Worldwide',eu:'Europe',am:'The Americas',as:'Asia & Oceania',af:'Africa & Middle East'};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>Math.round(n).toLocaleString();
+const km=d=>d==null?'no guess':d<1?'under 1 km':d<10?d.toFixed(1)+' km':fmt(d)+' km';
+const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+const sess={get(){try{return JSON.parse(sessionStorage.getItem('woe_room'))}catch{return null}},set(v){try{v?sessionStorage.setItem('woe_room',JSON.stringify(v)):sessionStorage.removeItem('woe_room')}catch{}}};
+const show=id=>{for(const x of ['menu','lobby','sum'])$(x).hidden=x!==id;$('game').hidden=!(id==='game'||id==='sum')};
+let C=[],BY={},TOWNS={},serverKey=null;
+const codesFor=reg=>reg==='world'?C.map(c=>c.cc):reg.startsWith('c:')?[reg.slice(2)]:C.filter(c=>c.r===reg).map(c=>c.cc);
+
+let toastT;function toast(m){$('toast').textContent=m;$('toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>$('toast').hidden=true,4000)}
+
+// ================= server connection =================
+let cred=null,es=null,V=null;
+async function api(path,body){
+ const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
+ const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.error||'Something went wrong.'),{status:r.status});return j}
+const action=(type,extra)=>api(`/api/rooms/${cred.code}/action`,{uid:cred.uid,token:cred.token,type,...extra}).catch(e=>{toast(e.message);throw e});
+function connect(c){
+ cred=c;sess.set(c);if(location.hash!=='#'+c.code)history.replaceState(null,'','#'+c.code);
+ es&&es.close();es=new EventSource(`/api/rooms/${c.code}/events?uid=${c.uid}&token=${c.token}`);
+ es.onmessage=e=>{try{render(JSON.parse(e.data))}catch(err){console.error(err)}};
+ es.onerror=async()=>{if(!cred)return;try{await api(`/api/rooms/${cred.code}/join`,cred)}catch(e){if(e.status===404||e.status===403)bail('That game has ended.')}}}
+function bail(msg){es&&es.close();es=null;cred=null;V=null;sess.set(null);stopClock();history.replaceState(null,'',location.pathname);show('menu');if(msg){$('merr').hidden=false;$('merr').textContent=msg}}
+for(const b of document.querySelectorAll('.leave'))b.onclick=()=>{if(cred)action('leave').catch(()=>{});bail()};
+
+function getName(){const n=$('name').value.trim().slice(0,16);if(n)store.set('woe_name',n);return n}
+function localKey(){const k=$('key').value.trim();if(/^[\w-]{20,}$/.test(k)){store.set('woe_key',k);return k}return null}
+function needKey(){if(serverKey||localKey())return true;$('merr').hidden=false;$('merr').textContent='Paste a Google Maps API key first.';return false}
+$('solo').onclick=async()=>{if(!needKey())return;try{connect(await api('/api/rooms',{name:getName()||'You',solo:true}))}catch(e){$('merr').hidden=false;$('merr').textContent=e.message}};
+$('host').onclick=async()=>{if(!needKey())return;const n=getName();if(!n){$('merr').hidden=false;$('merr').textContent='Type your name so friends know who you are.';return}
+ try{connect(await api('/api/rooms',{name:n}))}catch(e){$('merr').hidden=false;$('merr').textContent=e.message}};
+$('join').onclick=async()=>{const n=getName(),code=$('code').value.trim().toUpperCase();
+ if(!n||code.length!==5){$('merr').hidden=false;$('merr').textContent='Type your name and the 5-letter game code.';return}
+ if(!needKey())return;
+ try{connect(await api(`/api/rooms/${code}/join`,{name:n}))}catch(e){$('merr').hidden=false;$('merr').textContent=e.message}};
+$('code').addEventListener('keydown',e=>{if(e.key==='Enter')$('join').click()});
+$('copy').onclick=()=>{const i=$('ilink');i.select();let ok=false;try{navigator.clipboard.writeText(i.value).then(()=>toastOk(),()=>{});ok=true}catch{}if(!ok){try{document.execCommand('copy');toastOk()}catch{}}};
+function toastOk(){$('copy').textContent='Copied';setTimeout(()=>$('copy').textContent='Copy link',1500)}
+
+// lobby settings → server (host only)
+for(const id of ['region','time','move','rounds'])$(id).addEventListener('change',()=>{
+ store.set('woe_'+id,$(id).value);action('settings',{region:$('region').value,time:+$('time').value,move:$('move').value==='1',rounds:+$('rounds').value}).catch(()=>{})});
+$('start').onclick=()=>action('start').catch(()=>{});
+$('next').onclick=()=>action('next').catch(()=>{});
+$('again').onclick=()=>action('lobby').catch(()=>{});
+
+// ================= Google Maps =================
+let G,map,pano,sv,mk=[],lines=[],mapsReady=null;
+function loadMaps(key){
+ if(mapsReady)return mapsReady;
+ mapsReady=new Promise((res,rej)=>{
+  window.__gmReady=()=>initMaps().then(res,rej);
+  window.gm_authFailure=()=>{toast('Google rejected the Maps key.');$('status').hidden=false;$('status').textContent='Google rejected the Maps key. Check that the Maps JavaScript API is enabled, billing is linked, and the key allows this website.'};
+  const s=document.createElement('script');s.src=`https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&loading=async&callback=__gmReady`;s.async=true;
+  s.onerror=()=>{rej(new Error('load'));$('status').hidden=false;$('status').textContent='Couldn’t load Google Maps. An ad blocker or privacy shield may be blocking it: pause it for this page and reload.'};
+  document.head.append(s)});
+ return mapsReady}
+async function initMaps(){
+ const [{Map,Polyline},{StreetViewPanorama,StreetViewService,StreetViewSource,StreetViewPreference},{Marker}]=await Promise.all(['maps','streetView','marker'].map(l=>google.maps.importLibrary(l)));
+ G={Polyline,StreetViewSource,StreetViewPreference,Marker};
+ map=new Map($('gmap'),{center:{lat:20,lng:10},zoom:1,disableDefaultUI:true,zoomControl:true,clickableIcons:false,draggableCursor:'crosshair',gestureHandling:'greedy'});
+ pano=new StreetViewPanorama($('pano'),{addressControl:false,showRoadLabels:false,fullscreenControl:false,motionTracking:false,motionTrackingControl:false,enableCloseButton:false,zoomControl:true,panControl:true});
+ sv=new StreetViewService();
+ map.addListener('click',e=>{if(L.phase!=='guess')return;L.guess={lat:e.latLng.lat(),lng:e.latLng.lng()};clearMarks();mk.push(pin(L.guess,colorOf(V.me),2));ui()})}
+function clearMarks(){mk.forEach(m=>m.setMap(null));mk=[];lines.forEach(l=>l.setMap(null));lines=[]}
+const pin=(pos,fill,z,label)=>new G.Marker({map,position:pos,zIndex:z,clickable:false,label:label?{text:label,color:'#1b1f22',fontWeight:'800',fontSize:'11px'}:undefined,icon:{path:google.maps.SymbolPath.CIRCLE,scale:label?10:8,fillColor:fill,fillOpacity:1,strokeColor:'#1b1f22',strokeWeight:2}});
+function fitRegion(reg){
+ if(reg==='world'){map.setCenter({lat:20,lng:10});map.setZoom(1);return}
+ const b=new google.maps.LatLngBounds();codesFor(reg).forEach(c=>TOWNS[c].forEach(t=>b.extend({lat:t[1],lng:t[2]})));map.fitBounds(b,20)}
+async function findLoc(codes){
+ for(let n=0;n<25;n++){
+  const cc=codes[Math.floor(Math.random()*codes.length)],T=TOWNS[cc],t=T[Math.floor(Math.random()*T.length)];
+  if(usedTowns.has(t[0]))continue;
+  const j=()=>(Math.random()-.5)*0.08,loc={lat:t[1]+j(),lng:t[2]+j()};
+  try{const {data}=await sv.getPanorama({location:loc,radius:n<15?8000:30000,sources:[G.StreetViewSource.GOOGLE],preference:G.StreetViewPreference.NEAREST});
+   if(data&&data.location){usedTowns.add(t[0]);return{cc,near:t[0],pano:data.location.pano,lat:data.location.latLng.lat(),lng:data.location.latLng.lng(),head:Math.random()*360}}}catch(e){}}
+ return null}
+const usedTowns=new Set();
+
+// ================= rendering the server's view =================
+// L holds this browser's state for the current round.
+const L={key:'',phase:'idle',guess:null,deadline:0,tick:null,found:-1,shown:''};
+const colorOf=uid=>COL[Math.max(0,V.players.findIndex(p=>p.uid===uid))%8];
+const isHost=()=>V&&V.host===V.me;
+function render(v){
+ V=v;const key=v.mapsKey||localKey();if(key&&!mapsReady)loadMaps(key).catch(()=>{});
+ const me=v.players.find(p=>p.uid===v.me);if(!me){bail('You were removed from the game.');return}
+ $('tot').textContent=fmt(me.total);$('rnd').textContent=`${Math.min(v.round.i+1,v.round.n)}/${v.round.n}`;
+ drawWho();
+ if(v.phase==='lobby')renderLobby(v);
+ else if(v.phase==='finding')renderFinding(v);
+ else if(v.phase==='round')renderRound(v);
+ else if(v.phase==='reveal')renderReveal(v);
+ else if(v.phase==='final')renderFinal(v)}
+function renderLobby(v){
+ stopClock();L.phase='lobby';L.key='';show('lobby');
+ const host=isHost();$('codebox').hidden=v.solo;$('ltitle').textContent=v.solo?'Solo game':'Players';
+ $('lcode').textContent=v.code;$('ilink').value=`${location.origin}${location.pathname}#${v.code}`;
+ $('lplayers').innerHTML=v.players.map(p=>`<li class="${p.online?'':'off'}"><span class="dot" style="background:${colorOf(p.uid)}"></span>${esc(p.name)}${p.uid===v.me?' (you)':''}${p.uid===v.host&&!v.solo?' · host':''}</li>`).join('');
+ const s=v.settings;
+ for(const [id,val] of [['region',s.region],['time',String(s.time)],['move',s.move?'1':'0'],['rounds',String(s.rounds)]]){if(document.activeElement!==$(id))$(id).value=val;$(id).disabled=!host}
+ $('start').hidden=!host;$('lwait').hidden=host;
+ $('lerr').hidden=!v.error;$('lerr').textContent=v.error||'';
+ $('speedtxt').textContent=s.time?'Speed bonus on: an instant guess keeps all its points, a guess at the buzzer keeps half.':'Set a time limit to turn on the speed bonus.'}
+async function renderFinding(v){
+ stopClock();L.phase='wait';show('game');resetRoundUI();
+ $('status').hidden=false;$('status').textContent=`Round ${v.round.i+1} of ${v.round.n}: finding a spot with Street View…`;
+ if(isHost()&&L.found!==v.round.i){L.found=v.round.i;const i=v.round.i;
+  try{await mapsReady}catch{return}
+  if(!mapsReady){$('status').textContent='No Maps key: paste one on the start screen.';return}
+  const loc=await findLoc(codesFor(v.settings.region));
+  if(loc)action('location',{i,loc}).catch(()=>{});else action('nolocation').catch(()=>{})}}
+function resetRoundUI(){$('guessbox').classList.remove('big','open');$('res').hidden=true;$('act').hidden=false;if(G)clearMarks()}
+async function renderRound(v){
+ const k=v.round.i+':'+v.pano.pano,me=v.players.find(p=>p.uid===v.me);
+ if(L.key!==k){
+  L.key=k;L.guess=null;L.phase='loading';show('game');resetRoundUI();$('status').hidden=false;$('status').textContent='Loading Street View…';
+  L.deadline=v.deadlineIn==null?0:performance.now()+v.deadlineIn;L.limit=v.settings.time;
+  try{await mapsReady}catch{return}
+  if(!mapsReady){$('status').textContent='No Maps key: paste one on the start screen.';return}
+  if(L.key!==k)return;
+  clearMarks();pano.setOptions({linksControl:v.settings.move,clickToGo:v.settings.move});
+  pano.setPano(v.pano.pano);pano.setPov({heading:v.pano.head,pitch:0});pano.setZoom(0);pano.setVisible(true);fitRegion(v.settings.region);
+  $('status').hidden=true;L.phase=me.guessed?'sent':'guess';startClock()}
+ else if(me.guessed&&L.phase==='guess')L.phase='sent';
+ ui()}
+function stopClock(){clearInterval(L.tick);L.tick=null;$('clockw').hidden=true}
+function startClock(){stopClock();if(!L.limit)return;$('clockw').hidden=false;
+ const t=()=>{const left=Math.max(0,Math.ceil((L.deadline-performance.now())/1000));$('clock').textContent=`${Math.floor(left/60)}:${String(left%60).padStart(2,'0')}`;$('clockw').classList.toggle('low',left<=10);
+  if(left<=0){clearInterval(L.tick);if(L.phase==='guess')sendGuess(true)}};t();L.tick=setInterval(t,250)}
+function sendGuess(timeout){
+ if(L.phase!=='guess'||(!L.guess&&!timeout))return;
+ L.phase='sent';ui();action('guess',{i:V.round.i,guess:L.guess}).catch(()=>{})}
+function drawWho(){
+ const v=V;if(!v||v.players.length<2||v.phase!=='round'){$('who').innerHTML='';return}
+ $('who').innerHTML=v.players.map(p=>`<span class="${p.guessed?'ok':''} ${p.online?'':'off'}">${esc(p.name)}</span>`).join('')}
+function ui(){
+ const act=$('act');$('back').hidden=!(L.phase==='guess'&&V&&V.settings.move);
+ if(L.phase==='guess'){act.disabled=!L.guess;act.textContent=L.guess?'Guess':'Place your pin'}
+ else if(L.phase==='sent'){act.disabled=true;act.textContent=V.players.length>1?'Waiting for other players…':'Scoring…'}}
+async function renderReveal(v){
+ stopClock();L.phase='reveal';show('game');$('status').hidden=true;$('back').hidden=true;
+ const k='r'+v.round.i+':'+v.pano.pano;if(L.shown===k)return;L.shown=k;
+ try{await mapsReady}catch{}
+ const a={lat:v.loc.lat,lng:v.loc.lng},multi=v.results.length>1;
+ if(G){clearMarks();const b=new google.maps.LatLngBounds();b.extend(a);mk.push(pin(a,'#ff5a4e',9));
+  v.results.forEach(r=>{if(!r.guess)return;const col=colorOf(r.uid);b.extend(r.guess);
+   mk.push(pin(r.guess,col,3,multi?r.name.slice(0,1).toUpperCase():undefined));
+   lines.push(new G.Polyline({map,path:[r.guess,a],geodesic:true,strokeOpacity:0,icons:[{icon:{path:'M 0,-1 0,1',strokeOpacity:1,strokeColor:col,scale:3},offset:'0',repeat:'14px'}]}))});
+  setTimeout(()=>{google.maps.event.trigger(map,'resize');if(v.results.some(r=>r.guess))map.fitBounds(b,60);else{map.setCenter(a);map.setZoom(5)}},250)}
+ $('guessbox').classList.add('big');$('act').hidden=true;$('res').hidden=false;
+ const mine=v.results.find(r=>r.uid===v.me),t=v.settings.time;
+ $('msg').innerHTML=(mine?`<strong>${fmt(mine.s)} pts</strong> · ${mine.guess?km(mine.d)+' away':'Out of time'}${t&&mine.guess?` · ${mine.el.toFixed(1)}s, kept ${Math.round(mine.mult*100)}%`:''}<br>`:'')+`Near ${esc(v.loc.near)}, ${esc((BY[v.loc.cc]||{}).n||'')}`;
+ const rows=[...v.results].sort((x,y)=>y.s-x.s);
+ $('rtable').innerHTML=!multi?'':`<tr><th>Player</th><th class="n">Distance</th>${t?'<th class="n">Time</th>':''}<th class="n">Points</th><th class="n">Total</th></tr>`+rows.map(r=>`<tr><td><span class="dot" style="display:inline-block;background:${colorOf(r.uid)}"></span> ${esc(r.name)}${r.uid===v.me?' (you)':''}</td><td class="n">${km(r.d)}</td>${t?`<td class="n">${r.el==null?'–':r.el.toFixed(1)+'s'}</td>`:''}<td class="n">${fmt(r.s)}</td><td class="n">${fmt(r.total)}</td></tr>`).join('');
+ const host=isHost(),last=v.round.i>=v.round.n-1;$('next').textContent=last?'See results':'Next round';$('next').hidden=!host;$('nwait').hidden=host;if(host)$('next').focus()}
+function renderFinal(v){
+ stopClock();L.phase='final';L.key='';L.shown='';
+ const ps=[...v.players].sort((a,b)=>b.total-a.total),top=Math.max(1,ps[0].total),host=isHost();
+ $('sumh').innerHTML=ps.length>1?(ps[0].uid===v.me?`You win with <span>${fmt(ps[0].total)}</span> points`:`${esc(ps[0].name)} wins with <span>${fmt(ps[0].total)}</span> points`):`<span>${fmt(ps[0].total)}</span> of ${fmt(v.round.n*5000)} points`;
+ $('sumrows').innerHTML=ps.map((p,i)=>`<div class="row"><b style="text-align:start">${i+1}</b><div class="pl"><span class="dot" style="background:${colorOf(p.uid)}"></span>${esc(p.name)}${p.uid===v.me?' (you)':''}</div><div class="track"><div class="fill" style="width:${(p.total/top*100).toFixed(1)}%;background:${colorOf(p.uid)}"></div></div><b>${fmt(p.total)}</b></div>`).join('');
+ const mine=r=>r.results.find(x=>x.uid===v.me)||{};
+ $('rounds-list').innerHTML=`<tr><th>Round</th><th>Place</th><th class="n">Your distance</th><th class="n">Your points</th></tr>`+(v.history||[]).map(r=>`<tr><td>${r.i+1}</td><td>${esc(r.near)}, ${esc((BY[r.cc]||{}).n||'')}</td><td class="n">${km(mine(r).d)}</td><td class="n">${fmt(mine(r).s||0)}</td></tr>`).join('');
+ $('again').hidden=!host;$('await').hidden=host;show('sum')}
+
+$('act').onclick=()=>sendGuess(false);
+$('back').onclick=()=>{if(V&&V.pano&&pano)pano.setPano(V.pano.pano)};
+$('guessbox').addEventListener('touchstart',()=>$('guessbox').classList.add('open'),{passive:true});
+$('pano').addEventListener('touchstart',()=>$('guessbox').classList.remove('open'),{passive:true});
+addEventListener('keydown',e=>{if(/INPUT|SELECT/.test(e.target.tagName))return;
+ if((e.key===' '||e.key==='Enter')&&L.phase==='guess'&&L.guess){e.preventDefault();sendGuess(false)}
+ else if(e.key===' '&&L.phase==='reveal'&&isHost()){e.preventDefault();$('next').click()}});
+
+// ================= boot =================
+(async()=>{
+ $('name').value=store.get('woe_name')||'';$('key').value=store.get('woe_key')||'';
+ try{
+  const [cfg,pl]=await Promise.all([fetch('/api/config').then(r=>r.json()),fetch('places.json').then(r=>r.json())]);
+  serverKey=cfg.mapsKey;C=pl.countries;TOWNS=pl.towns;BY=Object.fromEntries(C.map(c=>[c.cc,c]));
+ }catch{$('merr').hidden=false;$('merr').textContent='Couldn’t reach the game server.';return}
+ $('keyw').hidden=!!serverKey;
+ {const s=$('region');let h=Object.entries(REG).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+  for(const r of ['eu','am','as','af'])h+=`<optgroup label="${REG[r]}">`+C.filter(c=>c.r===r).sort((a,b)=>a.n.localeCompare(b.n)).map(c=>`<option value="c:${c.cc}">${esc(c.n)}</option>`).join('')+'</optgroup>';
+  s.innerHTML=h}
+ const saved=sess.get(),hash=location.hash.slice(1).toUpperCase();
+ if(saved&&(!hash||hash===saved.code)){try{connect(await api(`/api/rooms/${saved.code}/join`,saved));return}catch{sess.set(null)}}
+ if(/^[A-Z0-9]{5}$/.test(hash)){$('code').value=hash;$('join').classList.replace('ghost','go');$('solo').classList.replace('go','ghost');($('name').value?$('join'):$('name')).focus()}
+})();
+}
+</script>
+</body>
+</html>

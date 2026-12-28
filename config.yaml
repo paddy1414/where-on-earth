@@ -1,0 +1,20 @@
+name: Where on Earth
+version: "1.0.0"
+slug: where_on_earth
+description: Street View guessing game, solo or with friends, with a speed bonus
+url: https://github.com/paddy1414
+arch:
+  - aarch64
+  - amd64
+  - armv7
+startup: application
+boot: auto
+ports:
+  7790/tcp: 7790
+ports_description:
+  7790/tcp: Game web page
+webui: http://[HOST]:[PORT:7790]/
+options:
+  maps_key: ""
+schema:
+  maps_key: password?
