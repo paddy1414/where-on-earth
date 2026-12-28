@@ -328,7 +328,11 @@ addEventListener('keydown',e=>{if(/INPUT|SELECT/.test(e.target.tagName))return;
 
 // ================= boot =================
 (async()=>{
- $('name').value=store.get('woe_name')||'';$('key').value=store.get('woe_key')||'';
+ // Behind the game hub, window.hub.user says who is playing (its script sits at the end of the page, so wait for that).
+ if(document.readyState==='loading')await new Promise(r=>addEventListener('DOMContentLoaded',r,{once:true}));
+ const hubName=window.hub?.user?.username;
+ if(hubName){$('name').readOnly=true;$('name').title='Your game hub username'}
+ $('name').value=hubName||store.get('woe_name')||'';$('key').value=store.get('woe_key')||'';
  try{
   const [cfg,pl]=await Promise.all([fetch('/api/config').then(r=>r.json()),fetch('places.json').then(r=>r.json())]);
   serverKey=cfg.mapsKey;C=pl.countries;TOWNS=pl.towns;BY=Object.fromEntries(C.map(c=>[c.cc,c]));
