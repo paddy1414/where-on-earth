@@ -12,6 +12,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { createScores } from './scores.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -41,6 +42,7 @@ const BY = Object.fromEntries(COUNTRIES.map(c => [c.cc, c]));
 const REGIONS = new Set(['world', 'eu', 'am', 'as', 'af', ...COUNTRIES.map(c => 'c:' + c.cc)]);
 
 const rooms = new Map();
+const scores = createScores(process.env.WOE_DATA || path.join(ROOT, 'data'));
 
 // ------------------------------------------------------------------ helpers
 const hav = (a, b) => {
@@ -81,18 +83,28 @@ function readJson(req) {
     req.on('error', reject);
   });
 }
+/**
+ * Who is playing, when the request came through the game hub: { id, name }, otherwise null. This port can be
+ * reached directly too, so the hub's headers only count with the secret it gave this process.
+ */
+function hubUser(req) {
+  const want = Buffer.from(process.env.HUB_SECRET || ''), got = Buffer.from(String(req.headers['x-hub-secret'] || ''));
+  if (!want.length || want.length !== got.length || !crypto.timingSafeEqual(want, got)) return null;
+  const id = String(req.headers['x-hub-user-id'] || ''), name = String(req.headers['x-hub-user'] || '');
+  return /^[a-f0-9]{8,64}$/.test(id) && /^[A-Za-z0-9_]{3,16}$/.test(name) ? { id, name } : null;
+}
 function auth(room, uid, token) {
   if (!uid || !room.tokens[uid] || room.tokens[uid] !== token) throw httpError(403, 'You are not in this game.');
   return uid;
 }
 
 // ------------------------------------------------------------------ rooms
-function makeRoom(name, solo) {
+function makeRoom(name, solo, user) {
   const uid = newId(), token = newId(), code = newCode();
   const room = {
     code, solo: !!solo, hostUid: uid, phase: 'lobby', error: '',
     settings: { region: 'world', time: 60, move: true, rounds: 5 },
-    players: [{ uid, name: cleanName(name, 'Host'), total: 0, leftAt: null }],
+    players: [{ uid, name: user?.name || cleanName(name, 'Host'), account: user?.id || null, total: 0, leftAt: null }],
     tokens: { [uid]: token }, clients: new Map(), touched: Date.now(),
     i: 0, loc: null, startedAt: 0, deadline: 0, guesses: {}, results: null, history: [], timer: null
   };
@@ -112,7 +124,7 @@ function viewFor(room, uid) {
   if (room.phase === 'round' || room.phase === 'reveal') v.pano = { pano: room.loc.pano, head: room.loc.head };
   if (room.phase === 'round') { v.startIn = room.startedAt - Date.now(); v.deadlineIn = room.settings.time ? room.deadline - Date.now() : null; }
   if (room.phase === 'reveal') { v.loc = room.loc; v.results = room.results; }
-  if (room.phase === 'final') v.history = room.history;
+  if (room.phase === 'final') { v.history = room.history; v.placing = room.placings?.[room.players.find(p => p.uid === uid)?.account] || null; }
   return v;
 }
 function broadcast(room) {
@@ -145,6 +157,11 @@ function reveal(room) {
   });
   room.history.push({ i: room.i, near: room.loc.near, cc: room.loc.cc, results: room.results.map(r => ({ uid: r.uid, s: r.s, d: r.d })) });
   room.phase = 'reveal';
+  // Scores count from the last reveal, so leaving before the results screen doesn't dodge a bad game.
+  if (room.i === room.settings.rounds - 1) {
+    const played = p => room.history.some(h => h.results.some(r => r.uid === p.uid && r.d != null));
+    room.placings = scores.record(room.settings, room.players.filter(p => p.account && played(p)).map(p => ({ id: p.account, name: p.name, total: p.total })));
+  }
   broadcast(room);
 }
 function checkAllGuessed(room) {
@@ -179,7 +196,7 @@ function act(room, uid, b) {
     case 'start':
       if (!isHost || (room.phase !== 'lobby' && room.phase !== 'final')) throw httpError(409, 'Only the host can start.');
       room.players.forEach(p => { p.total = 0; });
-      room.i = 0; room.history = [];
+      room.i = 0; room.history = []; room.placings = null;
       startFinding(room);
       return;
     case 'location': {
@@ -234,12 +251,16 @@ async function handleApi(req, res, url) {
   const parts = url.pathname.split('/').filter(Boolean); // api, rooms, CODE, verb
   if (parts[1] === 'health') return json(res, 200, { ok: true, rooms: rooms.size });
   if (parts[1] === 'config') return json(res, 200, { mapsKey: MAPS_KEY || null });
+  if (parts[1] === 'leaderboard' && req.method === 'GET') {
+    const user = hubUser(req);
+    return json(res, 200, user ? { hub: true, boards: scores.list(user.id) } : { hub: false });
+  }
   if (parts[1] !== 'rooms') throw httpError(404, 'Not found');
 
   if (parts.length === 2 && req.method === 'POST') {
     if (rooms.size >= MAX_ROOMS) throw httpError(503, 'The server is full. Try again later.');
     const body = await readJson(req);
-    const { room, uid, token } = makeRoom(body.name, body.solo);
+    const { room, uid, token } = makeRoom(body.name, body.solo, hubUser(req));
     return json(res, 200, { code: room.code, uid, token });
   }
 
@@ -280,9 +301,9 @@ async function handleApi(req, res, url) {
     if (room.solo) throw httpError(409, 'That’s a solo game.');
     if (room.phase !== 'lobby') throw httpError(409, 'That game has already started. Ask the host to let you in for the next one.');
     if (room.players.length >= MAX_PLAYERS) throw httpError(409, `That game is full (${MAX_PLAYERS} players).`);
-    const uid = newId(), token = newId();
+    const uid = newId(), token = newId(), user = hubUser(req);
     room.tokens[uid] = token;
-    room.players.push({ uid, name: cleanName(body.name, 'Player ' + (room.players.length + 1)), total: 0, leftAt: Date.now() });
+    room.players.push({ uid, name: user?.name || cleanName(body.name, 'Player ' + (room.players.length + 1)), account: user?.id || null, total: 0, leftAt: Date.now() });
     broadcast(room);
     return json(res, 200, { code, uid, token });
   }

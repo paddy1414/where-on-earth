@@ -50,6 +50,7 @@ small,.dim{color:var(--dim);font-size:14px;font-weight:400}
    <div class="joinrow"><label for="code" style="position:absolute;left:-9999px">Game code</label><input id="code" maxlength="5" placeholder="Game code" autocomplete="off" spellcheck="false"><button id="join" class="ghost">Join</button></div>
   </div>
   <div id="merr" class="err" hidden></div>
+  <button class="ghost lb" hidden>Leaderboard</button>
  </div>
 </section>
 
@@ -142,9 +143,26 @@ td.n,th.n{text-align:end}
 <section id="sum" class="panel" hidden>
  <div class="w">
   <h2 id="sumh"></h2>
+  <p id="placing" style="margin:0;font-weight:600" hidden></p>
   <div id="sumrows"></div>
   <table id="rounds-list"></table>
-  <div class="btns"><button id="again" class="go">Play again</button><span id="await" class="dim" hidden>The host can start another game.</span><button class="ghost leave">Leave</button></div>
+  <div class="btns"><button id="again" class="go">Play again</button><span id="await" class="dim" hidden>The host can start another game.</span><button class="ghost lb" hidden>Leaderboard</button><button class="ghost leave">Leave</button></div>
+ </div>
+</section>
+
+<style>
+#board{z-index:25}
+#btable .me td{background:#ffd23f22;font-weight:700}
+#btable td,#btable th{padding:8px 6px;font-size:15px}
+.scroll{overflow-x:auto}
+</style>
+<section id="board" class="panel" role="dialog" aria-modal="true" aria-labelledby="bh" hidden>
+ <div class="w">
+  <h2 id="bh">Leader<span>board</span></h2>
+  <label for="bsel" id="bselw">Game settings<select id="bsel"></select></label>
+  <p class="dim" id="bmsg" style="margin:0"></p>
+  <div class="scroll"><table id="btable"></table></div>
+  <div class="btns"><button id="bclose" class="ghost">Back</button></div>
  </div>
 </section>
 
@@ -258,7 +276,7 @@ function renderLobby(v){
  $('lerr').hidden=!v.error;$('lerr').textContent=v.error||'';
  $('speedtxt').textContent=s.time?'Speed bonus on: an instant guess keeps all its points, a guess at the buzzer keeps half.':'Set a time limit to turn on the speed bonus.'}
 async function renderFinding(v){
- stopClock();L.phase='wait';show('game');resetRoundUI();
+ stopClock();$('board').hidden=true;L.phase='wait';show('game');resetRoundUI();
  $('status').hidden=false;$('status').textContent=`Round ${v.round.i+1} of ${v.round.n}: finding a spot with Street View…`;
  if(isHost()&&L.found!==v.round.i){L.found=v.round.i;const i=v.round.i;
   try{await mapsReady}catch{return}
@@ -316,7 +334,32 @@ function renderFinal(v){
  $('sumrows').innerHTML=ps.map((p,i)=>`<div class="row"><b style="text-align:start">${i+1}</b><div class="pl"><span class="dot" style="background:${colorOf(p.uid)}"></span>${esc(p.name)}${p.uid===v.me?' (you)':''}</div><div class="track"><div class="fill" style="width:${(p.total/top*100).toFixed(1)}%;background:${colorOf(p.uid)}"></div></div><b>${fmt(p.total)}</b></div>`).join('');
  const mine=r=>r.results.find(x=>x.uid===v.me)||{};
  $('rounds-list').innerHTML=`<tr><th>Round</th><th>Place</th><th class="n">Your distance</th><th class="n">Your points</th></tr>`+(v.history||[]).map(r=>`<tr><td>${r.i+1}</td><td>${esc(r.near)}, ${esc((BY[r.cc]||{}).n||'')}</td><td class="n">${km(mine(r).d)}</td><td class="n">${fmt(mine(r).s||0)}</td></tr>`).join('');
+ const pl=v.placing;$('placing').hidden=!pl;if(pl)$('placing').textContent=`${pl.best?'Your best score with these settings! ':''}You’re number ${pl.rank} on the leaderboard.`;
  $('again').hidden=!host;$('await').hidden=host;show('sum')}
+
+// ================= leaderboard (only behind the game hub) =================
+let boards=[],lbFrom=null;
+const boardKey=b=>[b.region,b.time,b.move?1:0,b.rounds].join('|');
+const regName=r=>REG[r]||(BY[r.slice(2)]||{}).n||r;
+const getBoards=()=>fetch('/api/leaderboard',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('board');return r.json()});
+async function openBoard(){
+ lbFrom=document.activeElement;
+ $('board').hidden=false;$('bselw').hidden=true;$('btable').innerHTML='';$('bmsg').textContent='Loading…';$('bclose').focus();
+ try{boards=(await getBoards()).boards||[]}catch{$('bmsg').textContent='Couldn’t load the leaderboard. Try again in a moment.';return}
+ if(!boards.length){$('bmsg').textContent='No finished games yet. Play one to get on the board.';return}
+ const want=V&&boardKey(V.settings),was=$('bsel').value;
+ $('bsel').innerHTML=boards.map(b=>`<option value="${esc(boardKey(b))}">${esc(regName(b.region))} · ${b.time?b.time<60?b.time+' s':b.time/60+' min':'no limit'} · ${b.move?'moving':'no moving'} · ${b.rounds} rounds</option>`).join('');
+ const pick=[want,was].find(k=>boards.some(b=>boardKey(b)===k));if(pick)$('bsel').value=pick;
+ $('bselw').hidden=false;drawBoard()}
+function drawBoard(){
+ const b=boards.find(x=>boardKey(x)===$('bsel').value);if(!b)return;
+ $('bmsg').textContent=`Ranked by best score, out of ${fmt(b.rounds*5000)}. Wins count games against other players.`;
+ $('btable').innerHTML='<tr><th>#</th><th>Player</th><th class="n">Best</th><th class="n">Average</th><th class="n">Games</th><th class="n">Wins</th></tr>'+b.players.map(p=>`<tr class="${p.me?'me':''}"><td>${p.rank}</td><td>${esc(p.name)}${p.me?' (you)':''}</td><td class="n">${fmt(p.best)}</td><td class="n">${fmt(p.avg)}</td><td class="n">${p.games}</td><td class="n">${p.multi?`${p.wins} of ${p.multi}`:'–'}</td></tr>`).join('')}
+function closeBoard(){$('board').hidden=true;lbFrom&&lbFrom.focus()}
+for(const b of document.querySelectorAll('.lb'))b.onclick=openBoard;
+$('bsel').onchange=drawBoard;$('bclose').onclick=closeBoard;
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('board').hidden)closeBoard()});
+getBoards().then(d=>{for(const b of document.querySelectorAll('.lb'))b.hidden=!d.hub},()=>{});
 
 $('act').onclick=()=>sendGuess(false);
 $('back').onclick=()=>{if(V&&V.pano&&pano)pano.setPano(V.pano.pano)};
